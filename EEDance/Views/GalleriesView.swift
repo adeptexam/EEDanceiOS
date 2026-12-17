@@ -213,7 +213,7 @@ struct GalleryDetailView: View {
     private func videoCard(_ gallery: Gallery, _ video: GalleryVideo) -> some View {
         StudioCard {
             Button {
-                model.playVideo(gallery, video)
+                Task { await model.playVideo(gallery, video) }
             } label: {
                 ZStack {
                     RemoteImage(urlString: video.thumbnailUrl ?? gallery.thumbnailUrl, height: 190)

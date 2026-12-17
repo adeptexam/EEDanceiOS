@@ -365,7 +365,12 @@ private final class PlaybackModel {
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             Task { @MainActor in
                 if item.status == .failed {
-                    self?.failureMessage = item.error?.localizedDescription ?? "This video could not be played."
+                    let raw = item.error?.localizedDescription ?? ""
+                    if raw.localizedCaseInsensitiveContains("requested URL was not found") {
+                        self?.failureMessage = "This video is not available on the server yet."
+                    } else {
+                        self?.failureMessage = raw.isEmpty ? "This video could not be played." : raw
+                    }
                 }
             }
         }

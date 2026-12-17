@@ -76,7 +76,11 @@ enum APIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidURL: return "The request URL is invalid."
-        case .server(let code, let message): return message.isEmpty ? "Server error (\(code))." : message
+        case .server(let code, let message):
+            if message.isEmpty || message.localizedCaseInsensitiveContains("requested URL was not found") || message.localizedCaseInsensitiveContains("<html") {
+                return code == 404 ? "This item is not available on the server yet." : "Server error (\(code))."
+            }
+            return message
         case .unauthorized: return "Your session expired. Please sign in again."
         case .empty: return "The server returned an empty response."
         }
@@ -162,6 +166,84 @@ final class APIClient {
             throw APIError.server(status, message)
         }
         return data
+    }
+
+    func playableMediaURL(_ raw: String?, bucket: String) async -> String? {
+        guard let raw, let resolved = resolve(raw) else { return nil }
+        let direct = await resourceStatus(resolved, authorized: false)
+        if (200...299).contains(direct) { return resolved }
+        let authed = await resourceStatus(resolved, authorized: true)
+        if (200...299).contains(authed) { return resolved }
+
+        if let parts = Self.storageParts(in: resolved) ?? fallbackParts(resolved, bucket: bucket) {
+            if let signed = await signedStorageURL(bucket: parts.bucket, path: parts.path) {
+                let signedStatus = await resourceStatus(signed, authorized: false)
+                if (200...299).contains(signedStatus) { return signed }
+                if (200...299).contains(await resourceStatus(signed, authorized: true)) { return signed }
+            }
+            let publicURL = "\(AppConfig.apiBaseURL)/storage/v1/object/public/\(parts.bucket)/\(parts.path)"
+            if (200...299).contains(await resourceStatus(publicURL, authorized: false)) { return publicURL }
+            let authenticatedURL = "\(AppConfig.apiBaseURL)/storage/v1/object/authenticated/\(parts.bucket)/\(parts.path)"
+            if (200...299).contains(await resourceStatus(authenticatedURL, authorized: true)) { return authenticatedURL }
+        }
+
+        if direct == 404 && (authed == 404 || authed == 0) { return nil }
+        return resolved
+    }
+
+    private func signedStorageURL(bucket: String, path: String) async -> String? {
+        struct Body: Encodable { let bucket: String; let path: String; let expires_in: Int }
+        guard let data = try? await sendJSON(
+            path: "/api/v1/storage/sign",
+            method: "POST",
+            body: Body(bucket: bucket, path: path, expires_in: 3600),
+            authorized: true
+        ), let bag = try? JSONBag(data: data) else { return nil }
+        return resolve(bag.string("signed_url") ?? bag.string("signedUrl") ?? bag.string("url"))
+    }
+
+    private func resourceStatus(_ urlString: String, authorized: Bool) async -> Int {
+        guard let url = URL(string: urlString) else { return 0 }
+        var request = URLRequest(url: url)
+        request.httpMethod = "HEAD"
+        request.timeoutInterval = 15
+        request.setValue("*/*", forHTTPHeaderField: "Accept")
+        if authorized, let token = tokenProvider(), !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        do {
+            let (_, response) = try await session.data(for: request)
+            return (response as? HTTPURLResponse)?.statusCode ?? 0
+        } catch {
+            return 0
+        }
+    }
+
+    private func fallbackParts(_ urlString: String, bucket: String) -> (bucket: String, path: String)? {
+        guard !bucket.isEmpty, let url = URL(string: urlString) else { return nil }
+        let path = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard !path.isEmpty, !path.contains("://") else { return nil }
+        return (bucket, path)
+    }
+
+    private static func storageParts(in urlString: String) -> (bucket: String, path: String)? {
+        guard let url = URL(string: urlString) else { return nil }
+        let parts = url.path.split(separator: "/").map(String.init)
+        if let index = parts.firstIndex(of: "storage"), parts.indices.contains(index + 1), parts[index + 1] != "v1" {
+            let bucket = parts[index + 1]
+            let path = parts.dropFirst(index + 2).joined(separator: "/")
+            guard !bucket.isEmpty, !path.isEmpty else { return nil }
+            return (bucket, path)
+        }
+        if let index = parts.firstIndex(of: "object"),
+           parts.indices.contains(index + 2),
+           ["public", "authenticated", "sign"].contains(parts[index + 1]) {
+            let bucket = parts[index + 2]
+            let path = parts.dropFirst(index + 3).joined(separator: "/")
+            guard !bucket.isEmpty, !path.isEmpty else { return nil }
+            return (bucket, path)
+        }
+        return nil
     }
 
     private static func message(from data: Data) -> String? {

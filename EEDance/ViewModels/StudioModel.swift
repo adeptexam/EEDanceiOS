@@ -191,8 +191,12 @@ final class StudioModel {
         do {
             let data = try await api.getData(path: "/api/v1/courses/\(course.id)/lessons/\(lesson.id)")
             let detail = try StudioMapper.lesson(from: data)
-            guard let url = detail.videoUrl, !detail.isGated else {
+            guard let raw = detail.videoUrl, !detail.isGated else {
                 banner = "This lesson is gated by your current tier (\(customerTier.displayName))."
+                return
+            }
+            guard let url = await api.playableMediaURL(raw, bucket: "course-media") else {
+                banner = "This lesson video is not available on the server yet."
                 return
             }
             activeVideo = VideoPlaybackItem(
@@ -218,9 +222,13 @@ final class StudioModel {
         }
     }
 
-    func playVideo(_ gallery: Gallery, _ video: GalleryVideo) {
-        guard let url = video.videoUrl, !url.isEmpty else {
+    func playVideo(_ gallery: Gallery, _ video: GalleryVideo) async {
+        guard let raw = video.videoUrl, !raw.isEmpty else {
             banner = "A preview is not available for this video yet."
+            return
+        }
+        guard let url = await api.playableMediaURL(raw, bucket: "gallery-videos") else {
+            banner = "This video is not available on the server yet."
             return
         }
         let member = customerTier != .free

@@ -239,18 +239,47 @@ enum StudioMapper {
     }
 
     private static func mediaURL(_ bag: JSONBag, keys: [String], pathKeys: [String], bucket: String) -> String? {
-        if let thumb = bag.key("thumbnail"), let url = thumb.string("url") {
-            return APIClient.shared.resolve(url)
-        }
         for key in keys {
-            if let value = bag.string(key) { return APIClient.shared.resolve(value) }
+            if let value = bag.string(key) { return resolveMedia(value, bucket: bucket) }
         }
-        for key in pathKeys {
-            if let path = bag.string(key) {
-                return APIClient.shared.resolve("/api/v1/storage/\(bucket)/\(path)")
+        let wantsThumbnail = keys.contains { $0.localizedCaseInsensitiveContains("thumbnail") || $0.localizedCaseInsensitiveContains("preview") || $0.localizedCaseInsensitiveContains("cover") }
+        if wantsThumbnail, let thumb = bag.key("thumbnail") {
+            if let url = thumb.string("url") ?? thumb.string("path") {
+                return resolveMedia(url, bucket: bucket)
             }
         }
+        for nested in ["playback", "video", "media", "file"] {
+            guard let child = bag.key(nested) else { continue }
+            if let url = child.string("url") ?? child.string("playback_url") ?? child.string("src") ?? child.string("path") {
+                return resolveMedia(url, bucket: bucket)
+            }
+        }
+        for key in pathKeys {
+            if let path = bag.string(key) { return resolveMedia(path, bucket: bucket) }
+        }
         return nil
+    }
+
+    private static func resolveMedia(_ raw: String, bucket: String) -> String? {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, value.lowercased() != "null" else { return nil }
+        if value.hasPrefix("http://") || value.hasPrefix("https://") { return value }
+        if value.hasPrefix("/api/") || value.hasPrefix("/storage/") {
+            return APIClient.shared.resolve(value)
+        }
+        if value.hasPrefix("api/") || value.hasPrefix("storage/") {
+            return APIClient.shared.resolve("/" + value)
+        }
+        var path = value.hasPrefix("/") ? String(value.dropFirst()) : value
+        if path.hasPrefix("\(bucket)/") {
+            path = String(path.dropFirst(bucket.count + 1))
+        }
+        let encoded = path.split(separator: "/").map { segment -> String in
+            let text = String(segment)
+            if text.contains("%") { return text }
+            return text.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? text
+        }.joined(separator: "/")
+        return APIClient.shared.resolve("/api/v1/storage/\(bucket)/\(encoded)")
     }
 
     private struct CloudLinks {
