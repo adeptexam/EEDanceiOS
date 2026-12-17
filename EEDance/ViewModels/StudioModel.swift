@@ -35,26 +35,32 @@ final class StudioModel {
         session = store.session
         api.tokenProvider = { [weak store] in store?.session?.accessToken }
         api.refreshHandler = { [weak self] in
-            await self?.refreshToken() ?? false
+            guard let self else { return false }
+            return await self.refreshToken()
         }
     }
 
     func refreshAll() async {
         isLoading = true
+        defer { isLoading = false }
         if session != nil {
             await refreshProfile()
         }
-        await loadCourses()
-        await loadGalleries()
-        await loadEvents()
-        await loadBlog()
-        await loadPlans()
+        async let coursesLoad: Void = loadCourses()
+        async let galleriesLoad: Void = loadGalleries()
+        async let eventsLoad: Void = loadEvents()
+        async let blogLoad: Void = loadBlog()
+        async let plansLoad: Void = loadPlans()
+        await coursesLoad
+        await galleriesLoad
+        await eventsLoad
+        await blogLoad
+        await plansLoad
         if session?.isAdmin == true {
             await loadUsers()
         } else {
             managedUsers = []
         }
-        isLoading = false
     }
 
     func login(email: String, password: String) async {
@@ -356,11 +362,11 @@ final class StudioModel {
         let userID = parsed?.id.nilIfEmpty ?? current.userId.nilIfEmpty ?? AuthLogic.userID(from: current.accessToken) ?? ""
         guard !userID.isEmpty else { return }
 
-        let rolesRaw = try? await api.getData(
+        async let rolesRequest = optionalGet(
             path: "/rest/v1/user_roles",
             query: ["select": "role", "user_id": "eq.\(userID)"]
         )
-        let memberRaw = try? await api.getData(
+        async let memberRequest = optionalGet(
             path: "/rest/v1/memberships",
             query: [
                 "select": "id,plan,status,current_period_end",
@@ -369,7 +375,7 @@ final class StudioModel {
                 "limit": "1"
             ]
         )
-        let profileRaw = try? await api.getData(
+        async let profileRequest = optionalGet(
             path: "/rest/v1/profiles",
             query: [
                 "select": "full_name,phone",
@@ -377,21 +383,25 @@ final class StudioModel {
                 "limit": "1"
             ]
         )
-        let courseUnlocksRaw = try? await api.getData(
+        async let courseUnlocksRequest = optionalGet(
             path: "/rest/v1/course_unlocks",
             query: ["select": "id", "user_id": "eq.\(userID)", "limit": "1"]
         )
-        let galleryUnlocksRaw = try? await api.getData(
+        async let galleryUnlocksRequest = optionalGet(
             path: "/rest/v1/gallery_unlocks",
             query: ["select": "id", "user_id": "eq.\(userID)", "limit": "1"]
         )
 
-        let restRoles = ((try? JSONBag.list(from: rolesRaw ?? Data())) ?? []).compactMap { $0.string("role") }
-        let membershipRow = ((try? JSONBag.list(from: memberRaw ?? Data())) ?? []).first
-        let profileRow = ((try? JSONBag.list(from: profileRaw ?? Data())) ?? []).first
-        let hasCourseUnlock = !((try? JSONBag.list(from: courseUnlocksRaw ?? Data())) ?? []).isEmpty
-        let hasGalleryUnlock = !((try? JSONBag.list(from: galleryUnlocksRaw ?? Data())) ?? []).isEmpty
-        let paid = hasCourseUnlock || hasGalleryUnlock
+        let rolesRaw = await rolesRequest
+        let memberRaw = await memberRequest
+        let profileRaw = await profileRequest
+        let courseUnlocksRaw = await courseUnlocksRequest
+        let galleryUnlocksRaw = await galleryUnlocksRequest
+
+        let restRoles = rows(from: rolesRaw).compactMap { $0.string("role") }
+        let membershipRow = rows(from: memberRaw).first
+        let profileRow = rows(from: profileRaw).first
+        let paid = !rows(from: courseUnlocksRaw).isEmpty || !rows(from: galleryUnlocksRaw).isEmpty
         let memberActive = Self.membershipActive(membershipRow)
         let hasMembership = memberActive || (parsed?.membership == true)
         let roles = Array(Set(restRoles + (parsed?.roles ?? []))).filter { !$0.isEmpty }
@@ -453,6 +463,19 @@ final class StudioModel {
         )
         store.save(auth)
         session = auth
+    }
+
+    private func optionalGet(
+        path: String,
+        query: [String: String?] = [:],
+        authorized: Bool = true
+    ) async -> Data? {
+        try? await api.getData(path: path, query: query, authorized: authorized)
+    }
+
+    private func rows(from data: Data?) -> [JSONBag] {
+        guard let data, !data.isEmpty else { return [] }
+        return (try? JSONBag.list(from: data)) ?? []
     }
 
     private static func membershipActive(_ row: JSONBag?) -> Bool {
