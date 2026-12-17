@@ -1,5 +1,8 @@
+import AVFoundation
 import AVKit
+import Observation
 import SwiftUI
+import UIKit
 
 struct AccountView: View {
     @Bindable var model: StudioModel
@@ -262,15 +265,30 @@ struct VideoPlayerSheet: View {
     let item: VideoPlaybackItem
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @State private var model: PlaybackModel?
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
-                if let url = URL(string: item.videoUrl) {
-                    VideoPlayer(player: AVPlayer(url: url))
-                        .frame(height: 240)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                ZStack {
+                    Color.black
+                    if let model {
+                        PlayerController(player: model.player)
+                        if let message = model.failureMessage {
+                            Text(message)
+                                .font(.footnote)
+                                .multilineTextAlignment(.center)
+                                .foregroundStyle(.white)
+                                .padding()
+                        }
+                    } else {
+                        ProgressView().tint(.white)
+                    }
                 }
+                .frame(maxWidth: .infinity)
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+
                 Text(item.title).font(.title3.weight(.bold))
                 if !item.summary.isEmpty {
                     Text(item.summary).foregroundStyle(Color.studioMutedForeground)
@@ -292,7 +310,77 @@ struct VideoPlayerSheet: View {
                     Button("Close") { dismiss() }
                 }
             }
+            .onAppear {
+                if model == nil {
+                    model = PlaybackModel(urlString: item.videoUrl, token: SessionStore.shared.session?.accessToken)
+                }
+                model?.play()
+            }
+            .onDisappear {
+                model?.stop()
+            }
         }
+    }
+}
+
+private struct PlayerController: UIViewControllerRepresentable {
+    let player: AVPlayer
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let controller = AVPlayerViewController()
+        controller.player = player
+        controller.showsPlaybackControls = true
+        controller.videoGravity = .resizeAspect
+        controller.allowsPictureInPicturePlayback = true
+        return controller
+    }
+
+    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
+        if controller.player !== player {
+            controller.player = player
+        }
+    }
+}
+
+@MainActor
+@Observable
+private final class PlaybackModel {
+    let player: AVPlayer
+    var failureMessage: String?
+    private var statusObservation: NSKeyValueObservation?
+
+    init(urlString: String, token: String?) {
+        guard let url = URL(string: urlString) ?? URL(string: urlString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "") else {
+            player = AVPlayer()
+            failureMessage = "This video address is invalid."
+            return
+        }
+        var options: [String: Any] = [:]
+        if let token, !token.isEmpty {
+            options["AVURLAssetHTTPHeaderFieldsKey"] = ["Authorization": "Bearer \(token)"]
+        }
+        let asset = AVURLAsset(url: url, options: options)
+        let item = AVPlayerItem(asset: asset)
+        player = AVPlayer(playerItem: item)
+        statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            Task { @MainActor in
+                if item.status == .failed {
+                    self?.failureMessage = item.error?.localizedDescription ?? "This video could not be played."
+                }
+            }
+        }
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        try? AVAudioSession.sharedInstance().setActive(true)
+    }
+
+    func play() {
+        player.play()
+    }
+
+    func stop() {
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        statusObservation = nil
     }
 }
 

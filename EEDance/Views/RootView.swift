@@ -38,7 +38,7 @@ struct RootView: View {
         .sheet(item: $model.selectedGallery) { _ in
             GalleryDetailView(model: model)
         }
-        .sheet(item: $model.activeVideo) { item in
+        .fullScreenCover(item: rootVideo) { item in
             VideoPlayerSheet(item: item)
         }
         .sheet(isPresented: $model.showMembershipPlans) {
@@ -52,6 +52,16 @@ struct RootView: View {
         } message: {
             Text(model.banner ?? "")
         }
+    }
+
+    private var rootVideo: Binding<VideoPlaybackItem?> {
+        Binding(
+            get: {
+                guard model.selectedCourse == nil, model.selectedGallery == nil else { return nil }
+                return model.activeVideo
+            },
+            set: { model.activeVideo = $0 }
+        )
     }
 
     private var header: some View {

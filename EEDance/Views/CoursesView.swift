@@ -114,6 +114,9 @@ struct CourseDetailView: View {
                     Button("Close") { dismiss() }
                 }
             }
+            .fullScreenCover(item: $model.activeVideo) { item in
+                VideoPlayerSheet(item: item)
+            }
         }
     }
 }

@@ -166,6 +166,9 @@ struct GalleryDetailView: View {
             .sheet(item: $selectedPhoto) { photo in
                 PhotoViewer(photo: photo, gallery: gallery, isMember: isMember)
             }
+            .fullScreenCover(item: $model.activeVideo) { item in
+                VideoPlayerSheet(item: item)
+            }
         }
     }
 
