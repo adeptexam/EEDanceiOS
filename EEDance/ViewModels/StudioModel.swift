@@ -370,11 +370,20 @@ final class StudioModel {
         async let courseUnlocks = try? api.getData(path: "/rest/v1/course_unlocks", query: ["select": "id", "user_id": "eq.\(userID)", "limit": "1"])
         async let galleryUnlocks = try? api.getData(path: "/rest/v1/gallery_unlocks", query: ["select": "id", "user_id": "eq.\(userID)", "limit": "1"])
 
-        let restRoles = ((try? JSONBag.list(from: await rolesData ?? Data())) ?? []).compactMap { $0.string("role") }
-        let membershipRow = ((try? JSONBag.list(from: await memberData ?? Data())) ?? []).first
-        let profileRow = ((try? JSONBag.list(from: await profileData ?? Data())) ?? []).first
-        let paid = !(((try? JSONBag.list(from: await courseUnlocks ?? Data())) ?? []).isEmpty)
-            || !(((try? JSONBag.list(from: await galleryUnlocks ?? Data())) ?? []).isEmpty)
+        let (rolesRaw, memberRaw, profileRaw, courseUnlocksRaw, galleryUnlocksRaw) = await (
+            rolesData,
+            memberData,
+            profileData,
+            courseUnlocks,
+            galleryUnlocks
+        )
+
+        let restRoles = ((try? JSONBag.list(from: rolesRaw ?? Data())) ?? []).compactMap { $0.string("role") }
+        let membershipRow = ((try? JSONBag.list(from: memberRaw ?? Data())) ?? []).first
+        let profileRow = ((try? JSONBag.list(from: profileRaw ?? Data())) ?? []).first
+        let hasCourseUnlock = !((try? JSONBag.list(from: courseUnlocksRaw ?? Data())) ?? []).isEmpty
+        let hasGalleryUnlock = !((try? JSONBag.list(from: galleryUnlocksRaw ?? Data())) ?? []).isEmpty
+        let paid = hasCourseUnlock || hasGalleryUnlock
         let memberActive = Self.membershipActive(membershipRow)
         let hasMembership = memberActive || (parsed?.membership == true)
         let roles = Array(Set(restRoles + (parsed?.roles ?? []))).filter { !$0.isEmpty }
