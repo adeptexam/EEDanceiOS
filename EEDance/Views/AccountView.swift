@@ -276,13 +276,10 @@ struct VideoPlayerSheet: View {
                     Text(item.summary).foregroundStyle(Color.studioMutedForeground)
                 }
                 if item.allowDownload {
-                    HStack {
-                        if let drive = item.googleDriveUrl, let url = URL(string: drive) {
-                            Button("Google Drive") { openURL(url) }
-                        }
-                        if let dropbox = item.dropboxUrl, let url = URL(string: dropbox) {
-                            Button("Dropbox") { openURL(url) }
-                        }
+                    if let drive = item.googleDriveUrl, let url = URL(string: drive) {
+                        GoldButton(title: "Download from Google Drive") { openURL(url) }
+                    } else if let dropbox = item.dropboxUrl, let url = URL(string: dropbox) {
+                        GoldButton(title: "Download from Dropbox") { openURL(url) }
                     }
                 }
                 Spacer()

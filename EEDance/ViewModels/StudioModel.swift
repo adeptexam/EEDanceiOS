@@ -14,6 +14,7 @@ final class StudioModel {
     var membershipPlans: [MembershipPlan] = StudioModel.defaultPlans
     var selectedCourse: Course?
     var selectedGallery: Gallery?
+    var galleryPrefersVideos = false
     var activeVideo: VideoPlaybackItem?
     var showMembershipPlans = false
     var banner: String?
@@ -46,16 +47,11 @@ final class StudioModel {
         if session != nil {
             await refreshProfile()
         }
-        async let coursesLoad: Void = loadCourses()
-        async let galleriesLoad: Void = loadGalleries()
-        async let eventsLoad: Void = loadEvents()
-        async let blogLoad: Void = loadBlog()
-        async let plansLoad: Void = loadPlans()
-        await coursesLoad
-        await galleriesLoad
-        await eventsLoad
-        await blogLoad
-        await plansLoad
+        await loadCourses()
+        await loadGalleries()
+        await loadEvents()
+        await loadBlog()
+        await loadPlans()
         if session?.isAdmin == true {
             await loadUsers()
         } else {
@@ -213,7 +209,8 @@ final class StudioModel {
         }
     }
 
-    func openGallery(_ gallery: Gallery) async {
+    func openGallery(_ gallery: Gallery, preferVideos: Bool = false) async {
+        galleryPrefersVideos = preferVideos
         selectedGallery = gallery
         if let data = try? await api.getData(path: "/api/v1/galleries/\(gallery.slug)"),
            let mapped = try? StudioMapper.gallery(from: data) {
@@ -222,25 +219,19 @@ final class StudioModel {
     }
 
     func playVideo(_ gallery: Gallery, _ video: GalleryVideo) {
-        let paidUnlocked = video.accessRequirement == .paid && video.canViewPlayback
-        let allowed = video.canViewPlayback && customerTier.canAccess(video.accessRequirement, isUnlocked: paidUnlocked)
-        guard allowed, let url = video.videoUrl, !url.isEmpty else {
-            if video.accessRequirement == .member && customerTier == .free {
-                banner = "Member access required. Upgrade to Membership to watch."
-                showMembershipPlans = true
-            } else {
-                banner = "Requires \(video.accessRequirement.label) access. Unlock at eedanceco.com."
-            }
+        guard let url = video.videoUrl, !url.isEmpty else {
+            banner = "A preview is not available for this video yet."
             return
         }
+        let member = customerTier != .free
         activeVideo = VideoPlaybackItem(
             title: video.title,
             videoUrl: url,
             summary: gallery.description,
-            isProtected: video.accessRequirement != .free,
-            googleDriveUrl: video.googleDriveUrl ?? gallery.googleDriveUrl,
-            dropboxUrl: video.dropboxUrl ?? gallery.dropboxUrl,
-            allowDownload: gallery.allowDownload
+            isProtected: !member,
+            googleDriveUrl: member ? (video.googleDriveUrl ?? gallery.googleDriveUrl) : nil,
+            dropboxUrl: member ? (video.dropboxUrl ?? gallery.dropboxUrl) : nil,
+            allowDownload: member
         )
     }
 
@@ -362,11 +353,11 @@ final class StudioModel {
         let userID = parsed?.id.nilIfEmpty ?? current.userId.nilIfEmpty ?? AuthLogic.userID(from: current.accessToken) ?? ""
         guard !userID.isEmpty else { return }
 
-        async let rolesRequest = optionalGet(
+        let rolesRaw = await optionalGet(
             path: "/rest/v1/user_roles",
             query: ["select": "role", "user_id": "eq.\(userID)"]
         )
-        async let memberRequest = optionalGet(
+        let memberRaw = await optionalGet(
             path: "/rest/v1/memberships",
             query: [
                 "select": "id,plan,status,current_period_end",
@@ -375,7 +366,7 @@ final class StudioModel {
                 "limit": "1"
             ]
         )
-        async let profileRequest = optionalGet(
+        let profileRaw = await optionalGet(
             path: "/rest/v1/profiles",
             query: [
                 "select": "full_name,phone",
@@ -383,20 +374,14 @@ final class StudioModel {
                 "limit": "1"
             ]
         )
-        async let courseUnlocksRequest = optionalGet(
+        let courseUnlocksRaw = await optionalGet(
             path: "/rest/v1/course_unlocks",
             query: ["select": "id", "user_id": "eq.\(userID)", "limit": "1"]
         )
-        async let galleryUnlocksRequest = optionalGet(
+        let galleryUnlocksRaw = await optionalGet(
             path: "/rest/v1/gallery_unlocks",
             query: ["select": "id", "user_id": "eq.\(userID)", "limit": "1"]
         )
-
-        let rolesRaw = await rolesRequest
-        let memberRaw = await memberRequest
-        let profileRaw = await profileRequest
-        let courseUnlocksRaw = await courseUnlocksRequest
-        let galleryUnlocksRaw = await galleryUnlocksRequest
 
         let restRoles = rows(from: rolesRaw).compactMap { $0.string("role") }
         let membershipRow = rows(from: memberRaw).first
