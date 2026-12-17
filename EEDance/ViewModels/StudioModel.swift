@@ -41,14 +41,14 @@ final class StudioModel {
 
     func refreshAll() async {
         isLoading = true
-        if session != nil { await refreshProfile() }
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { await self.loadCourses() }
-            group.addTask { await self.loadGalleries() }
-            group.addTask { await self.loadEvents() }
-            group.addTask { await self.loadBlog() }
-            group.addTask { await self.loadPlans() }
+        if session != nil {
+            await refreshProfile()
         }
+        await loadCourses()
+        await loadGalleries()
+        await loadEvents()
+        await loadBlog()
+        await loadPlans()
         if session?.isAdmin == true {
             await loadUsers()
         } else {
@@ -356,36 +356,35 @@ final class StudioModel {
         let userID = parsed?.id.nilIfEmpty ?? current.userId.nilIfEmpty ?? AuthLogic.userID(from: current.accessToken) ?? ""
         guard !userID.isEmpty else { return }
 
-        let rolesTask = Task {
-            try? await api.getData(path: "/rest/v1/user_roles", query: ["select": "role", "user_id": "eq.\(userID)"])
-        }
-        let memberTask = Task {
-            try? await api.getData(path: "/rest/v1/memberships", query: [
+        let rolesRaw = try? await api.getData(
+            path: "/rest/v1/user_roles",
+            query: ["select": "role", "user_id": "eq.\(userID)"]
+        )
+        let memberRaw = try? await api.getData(
+            path: "/rest/v1/memberships",
+            query: [
                 "select": "id,plan,status,current_period_end",
                 "user_id": "eq.\(userID)",
                 "order": "created_at.desc",
                 "limit": "1"
-            ])
-        }
-        let profileTask = Task {
-            try? await api.getData(path: "/rest/v1/profiles", query: [
+            ]
+        )
+        let profileRaw = try? await api.getData(
+            path: "/rest/v1/profiles",
+            query: [
                 "select": "full_name,phone",
                 "id": "eq.\(userID)",
                 "limit": "1"
-            ])
-        }
-        let courseUnlocksTask = Task {
-            try? await api.getData(path: "/rest/v1/course_unlocks", query: ["select": "id", "user_id": "eq.\(userID)", "limit": "1"])
-        }
-        let galleryUnlocksTask = Task {
-            try? await api.getData(path: "/rest/v1/gallery_unlocks", query: ["select": "id", "user_id": "eq.\(userID)", "limit": "1"])
-        }
-
-        let rolesRaw = await rolesTask.value
-        let memberRaw = await memberTask.value
-        let profileRaw = await profileTask.value
-        let courseUnlocksRaw = await courseUnlocksTask.value
-        let galleryUnlocksRaw = await galleryUnlocksTask.value
+            ]
+        )
+        let courseUnlocksRaw = try? await api.getData(
+            path: "/rest/v1/course_unlocks",
+            query: ["select": "id", "user_id": "eq.\(userID)", "limit": "1"]
+        )
+        let galleryUnlocksRaw = try? await api.getData(
+            path: "/rest/v1/gallery_unlocks",
+            query: ["select": "id", "user_id": "eq.\(userID)", "limit": "1"]
+        )
 
         let restRoles = ((try? JSONBag.list(from: rolesRaw ?? Data())) ?? []).compactMap { $0.string("role") }
         let membershipRow = ((try? JSONBag.list(from: memberRaw ?? Data())) ?? []).first
@@ -425,11 +424,11 @@ final class StudioModel {
                 updated.refreshToken = refresh
             }
             store.save(updated)
-            await MainActor.run { self.session = updated }
+            session = updated
             return true
         } catch {
             store.clear()
-            await MainActor.run { self.session = nil }
+            session = nil
             return false
         }
     }
