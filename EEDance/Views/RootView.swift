@@ -35,8 +35,8 @@ struct RootView: View {
         .sheet(item: $model.selectedCourse) { course in
             CourseDetailView(course: course, model: model)
         }
-        .sheet(item: $model.selectedGallery) { gallery in
-            GalleryDetailView(gallery: gallery, model: model)
+        .sheet(item: $model.selectedGallery) { _ in
+            GalleryDetailView(model: model)
         }
         .sheet(item: $model.activeVideo) { item in
             VideoPlayerSheet(item: item)
