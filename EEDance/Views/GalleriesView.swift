@@ -155,12 +155,13 @@ struct GalleryDetailView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 if let gallery, !model.customerTier.canAccess(gallery.accessRequirement, isUnlocked: gallery.canView) {
-                    GoldButton(title: "Upgrade to Membership") {
-                        dismiss()
-                        model.showMembershipPlans = true
-                    }
-                    .padding()
-                    .background(.ultraThinMaterial)
+                    Text("This gallery requires \(gallery.accessRequirement.label.lowercased()) access on the signed-in account.")
+                        .font(.subheadline)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(Color.studioForeground)
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(.ultraThinMaterial)
                 }
             }
             .sheet(item: $selectedPhoto) { photo in

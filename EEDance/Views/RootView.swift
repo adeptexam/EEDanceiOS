@@ -41,9 +41,6 @@ struct RootView: View {
         .fullScreenCover(item: rootVideo) { item in
             VideoPlayerSheet(item: item)
         }
-        .sheet(isPresented: $model.showMembershipPlans) {
-            MembershipSheet(model: model)
-        }
         .alert("E & E Dance", isPresented: Binding(
             get: { model.banner != nil },
             set: { if !$0 { model.banner = nil } }

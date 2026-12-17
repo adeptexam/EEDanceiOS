@@ -16,7 +16,6 @@ final class StudioModel {
     var selectedGallery: Gallery?
     var galleryPrefersVideos = false
     var activeVideo: VideoPlaybackItem?
-    var showMembershipPlans = false
     var banner: String?
     var session: AuthSession?
 
@@ -166,12 +165,55 @@ final class StudioModel {
 
     func logout() async {
         _ = try? await api.sendEmpty(path: "/api/v1/auth/logout")
+        clearLocalAccount()
+        banner = "Signed out."
+    }
+
+    func deleteAccount(password: String) async {
+        let trimmed = password.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            banner = "Enter your password to confirm account deletion."
+            return
+        }
+        guard session != nil else {
+            banner = "Sign in before deleting an account."
+            return
+        }
+        isAuthBusy = true
+        defer { isAuthBusy = false }
+        let body = DeleteAccountBody(password: trimmed)
+        let attempts: [(String, String)] = [
+            ("/api/v1/auth/account", "DELETE"),
+            ("/api/v1/auth/delete", "POST"),
+            ("/api/v1/users/me", "DELETE")
+        ]
+        for (path, method) in attempts {
+            do {
+                _ = try await api.sendJSON(path: path, method: method, body: body)
+                clearLocalAccount()
+                banner = "Your account has been deleted."
+                return
+            } catch let error as APIError {
+                if case .server(let code, _) = error, code == 404 || code == 405 {
+                    continue
+                }
+                banner = error.localizedDescription
+                return
+            } catch {
+                banner = error.localizedDescription
+                return
+            }
+        }
+        banner = "Account deletion could not be completed. Try again in a moment."
+    }
+
+    private func clearLocalAccount() {
         store.clear()
         session = nil
         managedUsers = []
         selectedCourse = nil
         selectedGallery = nil
-        banner = "Signed out."
+        activeVideo = nil
     }
 
     func openCourse(_ course: Course) async {
@@ -185,7 +227,7 @@ final class StudioModel {
     func playLesson(_ course: Course, _ lesson: Lesson) async {
         let allowed = lesson.isPreview || customerTier.canAccess(course.accessRequirement, isUnlocked: course.isUnlocked)
         guard allowed else {
-            banner = "Requires \(course.accessRequirement.label) access. Upgrade or unlock on eedanceco.com."
+            banner = "This lesson requires \(course.accessRequirement.label.lowercased()) access on your account."
             return
         }
         do {
@@ -259,28 +301,6 @@ final class StudioModel {
         } catch {
             banner = error.localizedDescription
         }
-    }
-
-    func checkout(plan: MembershipPlan) async -> URL? {
-        guard session != nil else {
-            banner = "Please sign in first so membership attaches to your account."
-            return nil
-        }
-        isAuthBusy = true
-        defer { isAuthBusy = false }
-        let body = SquareBody(plan: plan.key, amount_cents: plan.priceCents, currency: "USD", provider: "square")
-        if let data = try? await api.sendJSON(path: "/api/v1/payments/square/checkout", method: "POST", body: body),
-           let url = StudioMapper.checkoutURL(from: data), let parsed = URL(string: url) {
-            showMembershipPlans = false
-            return parsed
-        }
-        if let data = try? await api.sendJSON(path: "/api/v1/rpc/create_square_checkout", method: "POST", body: body),
-           let url = StudioMapper.checkoutURL(from: data), let parsed = URL(string: url) {
-            showMembershipPlans = false
-            return parsed
-        }
-        showMembershipPlans = false
-        return URL(string: "\(AppConfig.webBaseURL)/checkout/membership/\(plan.key)")
     }
 
     private func loadCourses() async {
@@ -522,7 +542,7 @@ private struct ProfileBody: Encodable { let full_name: String; let phone: String
 private struct PasswordBody: Encodable { let current_password: String; let password: String }
 private struct UserUpdateBody: Encodable { let roles: [String]; let membership: Bool; let tier: String }
 private struct ContactBody: Encodable { let name: String; let email: String; let message: String; let topic: String }
-private struct SquareBody: Encodable { let plan: String; let amount_cents: Int; let currency: String; let provider: String }
+private struct DeleteAccountBody: Encodable { let password: String }
 private struct RefreshBody: Encodable { let refresh_token: String }
 
 private extension String {

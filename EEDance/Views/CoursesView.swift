@@ -100,10 +100,9 @@ struct CourseDetailView: View {
                 }
                 if !model.customerTier.canAccess(course.accessRequirement, isUnlocked: course.isUnlocked) {
                     Section {
-                        GoldButton(title: "Upgrade to Membership") {
-                            dismiss()
-                            model.showMembershipPlans = true
-                        }
+                        Text("This course requires \(course.accessRequirement.label.lowercased()) access on the signed-in account.")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.studioMutedForeground)
                     }
                 }
             }

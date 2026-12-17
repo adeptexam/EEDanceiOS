@@ -6,7 +6,6 @@ import UIKit
 
 struct AccountView: View {
     @Bindable var model: StudioModel
-    @Environment(\.openURL) private var openURL
     @State private var isRegistering = false
     @State private var email = ""
     @State private var password = ""
@@ -14,6 +13,8 @@ struct AccountView: View {
     @State private var phone = ""
     @State private var currentPassword = ""
     @State private var newPassword = ""
+    @State private var deletePassword = ""
+    @State private var showDeleteAccount = false
 
     var body: some View {
         ScrollView {
@@ -38,22 +39,9 @@ struct AccountView: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(Color.navyGold)
                     }
-                    Text("Free: public galleries, watermarked previews, preview lessons, blog and events.\nMember: member courses, full-length videos, and watermark-free downloads.\nPaid: purchased courses, albums, and originals.")
+                    Text("Free accounts can view public galleries and previews. Member and paid access is shown on this account after you sign in.")
                         .font(.caption)
                         .foregroundStyle(Color.navyMuted)
-                    if model.customerTier == .free {
-                        GoldButton(title: "Upgrade to Membership") {
-                            model.showMembershipPlans = true
-                        }
-                    }
-                    Button("Open eedanceco.com") {
-                        if let url = URL(string: AppConfig.webBaseURL) { openURL(url) }
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .foregroundStyle(Color.studioBackground)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.25)))
                 }
                 .padding(16)
                 .background(Color.navyBackground)
@@ -145,8 +133,22 @@ struct AccountView: View {
                     Task { await model.logout() }
                 }
                 .frame(maxWidth: .infinity)
+                Button("Delete Account", role: .destructive) {
+                    deletePassword = ""
+                    showDeleteAccount = true
+                }
+                .frame(maxWidth: .infinity)
             }
             .padding(16)
+        }
+        .alert("Delete account?", isPresented: $showDeleteAccount) {
+            SecureField("Password", text: $deletePassword)
+            Button("Delete Account", role: .destructive) {
+                Task { await model.deleteAccount(password: deletePassword) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This permanently deletes your E & E Dance account, membership access, and profile. This cannot be undone.")
         }
     }
 
@@ -197,66 +199,6 @@ private struct AdminUserRow: View {
                 Task { await model.updateUser(id: user.id, roles: roles, membership: membership, tier: tier) }
             }
             .font(.subheadline.weight(.semibold))
-        }
-    }
-}
-
-struct MembershipSheet: View {
-    @Bindable var model: StudioModel
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    ForEach(model.membershipPlans) { plan in
-                        StudioCard {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Text(plan.title).font(.headline)
-                                    if plan.isRecommended {
-                                        Text("Recommended")
-                                            .font(.caption2.weight(.bold))
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 3)
-                                            .background(Color.studioAccentSoft)
-                                            .foregroundStyle(Color.studioGold)
-                                            .clipShape(Capsule())
-                                    }
-                                }
-                                Text(plan.priceLabel)
-                                    .font(.title3.weight(.semibold))
-                                    .foregroundStyle(Color.studioGold)
-                                Text(plan.billingNote)
-                                    .font(.caption)
-                                    .foregroundStyle(Color.studioMutedForeground)
-                                ForEach(plan.perks, id: \.self) { perk in
-                                    Label(perk, systemImage: "checkmark")
-                                        .font(.subheadline)
-                                }
-                                GoldButton(title: "Subscribe", isBusy: model.isAuthBusy) {
-                                    Task {
-                                        if let url = await model.checkout(plan: plan) {
-                                            openURL(url)
-                                        }
-                                    }
-                                }
-                            }
-                            .padding(16)
-                        }
-                    }
-                }
-                .padding(16)
-            }
-            .background(Color.studioBackground)
-            .navigationTitle("Membership")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
-                }
-            }
         }
     }
 }
