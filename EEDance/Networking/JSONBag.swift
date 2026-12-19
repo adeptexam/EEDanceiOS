@@ -124,6 +124,10 @@ final class APIClient {
         try await send(path: path, method: method, query: [:], body: try encoder.encode(body), authorized: authorized, allowRefresh: true)
     }
 
+    func sendJSONData(path: String, method: String, body: Data?, authorized: Bool = true) async throws -> Data {
+        try await send(path: path, method: method, query: [:], body: body, authorized: authorized, allowRefresh: true)
+    }
+
     func sendEmpty(path: String, method: String = "POST", authorized: Bool = true) async throws -> Data {
         try await send(path: path, method: method, query: [:], body: nil, authorized: authorized, allowRefresh: true)
     }
@@ -148,8 +152,14 @@ final class APIClient {
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {
-            request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("\(body.count)", forHTTPHeaderField: "Content-Length")
+            // URLSession drops httpBody on DELETE unless it is also provided as a stream.
+            if method == "DELETE" {
+                request.httpBodyStream = InputStream(data: body)
+            } else {
+                request.httpBody = body
+            }
         }
         if authorized, let token = tokenProvider(), !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -161,8 +171,10 @@ final class APIClient {
             return try await send(path: path, method: method, query: query, body: body, authorized: authorized, allowRefresh: false)
         }
         guard (200...299).contains(status) else {
-            if status == 401 { throw APIError.unauthorized }
             let message = Self.message(from: data) ?? ""
+            if status == 401 {
+                throw message.isEmpty ? APIError.unauthorized : APIError.server(401, message)
+            }
             throw APIError.server(status, message)
         }
         return data

@@ -169,9 +169,13 @@ final class StudioModel {
         banner = "Signed out."
     }
 
-    func deleteAccount(password: String) async {
-        let trimmed = password.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
+    func deleteAccount(confirmation: String, password: String) async {
+        guard confirmation.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "delete" else {
+            banner = "Type delete to confirm account deletion."
+            return
+        }
+        let trimmedPassword = password.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedPassword.isEmpty else {
             banner = "Enter your password to confirm account deletion."
             return
         }
@@ -181,21 +185,24 @@ final class StudioModel {
         }
         isAuthBusy = true
         defer { isAuthBusy = false }
-        let body = DeleteAccountBody(password: trimmed)
-        let attempts: [(String, String)] = [
-            ("/api/v1/auth/account", "DELETE"),
-            ("/api/v1/auth/delete", "POST"),
-            ("/api/v1/users/me", "DELETE")
+
+        let payloads: [Data?] = [
+            try? JSONEncoder().encode(DeleteAccountBody(confirm: "delete", password: trimmedPassword, current_password: trimmedPassword)),
+            try? JSONEncoder().encode(["confirm": "delete"]),
+            try? JSONEncoder().encode(["password": trimmedPassword]),
+            nil
         ]
-        for (path, method) in attempts {
+        var lastMessage = "Account deletion could not be completed."
+        for payload in payloads {
             do {
-                _ = try await api.sendJSON(path: path, method: method, body: body)
+                _ = try await api.sendJSONData(path: "/api/v1/auth/account", method: "DELETE", body: payload)
                 clearLocalAccount()
                 banner = "Your account has been deleted."
                 return
             } catch let error as APIError {
-                if case .server(let code, _) = error, code == 404 || code == 405 {
-                    continue
+                if case .server(let code, let message) = error {
+                    if !message.isEmpty { lastMessage = message }
+                    if code == 400 || code == 422 { continue }
                 }
                 banner = error.localizedDescription
                 return
@@ -204,7 +211,7 @@ final class StudioModel {
                 return
             }
         }
-        banner = "Account deletion could not be completed. Try again in a moment."
+        banner = lastMessage
     }
 
     private func clearLocalAccount() {
@@ -542,7 +549,11 @@ private struct ProfileBody: Encodable { let full_name: String; let phone: String
 private struct PasswordBody: Encodable { let current_password: String; let password: String }
 private struct UserUpdateBody: Encodable { let roles: [String]; let membership: Bool; let tier: String }
 private struct ContactBody: Encodable { let name: String; let email: String; let message: String; let topic: String }
-private struct DeleteAccountBody: Encodable { let password: String }
+private struct DeleteAccountBody: Encodable {
+    let confirm: String
+    let password: String
+    let current_password: String
+}
 private struct RefreshBody: Encodable { let refresh_token: String }
 
 private extension String {

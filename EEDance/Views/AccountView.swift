@@ -14,6 +14,7 @@ struct AccountView: View {
     @State private var currentPassword = ""
     @State private var newPassword = ""
     @State private var deletePassword = ""
+    @State private var deleteConfirmation = ""
     @State private var showDeleteAccount = false
 
     var body: some View {
@@ -135,20 +136,26 @@ struct AccountView: View {
                 .frame(maxWidth: .infinity)
                 Button("Delete Account", role: .destructive) {
                     deletePassword = ""
+                    deleteConfirmation = ""
                     showDeleteAccount = true
                 }
                 .frame(maxWidth: .infinity)
             }
             .padding(16)
         }
-        .alert("Delete account?", isPresented: $showDeleteAccount) {
-            SecureField("Password", text: $deletePassword)
-            Button("Delete Account", role: .destructive) {
-                Task { await model.deleteAccount(password: deletePassword) }
+        .sheet(isPresented: $showDeleteAccount) {
+            DeleteAccountSheet(
+                password: $deletePassword,
+                confirmation: $deleteConfirmation,
+                isBusy: model.isAuthBusy
+            ) {
+                Task {
+                    await model.deleteAccount(confirmation: deleteConfirmation, password: deletePassword)
+                    if model.session == nil {
+                        showDeleteAccount = false
+                    }
+                }
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This permanently deletes your E & E Dance account, membership access, and profile. This cannot be undone.")
         }
     }
 
@@ -163,6 +170,51 @@ struct AccountView: View {
             }
             .padding(16)
         }
+    }
+}
+
+private struct DeleteAccountSheet: View {
+    @Binding var password: String
+    @Binding var confirmation: String
+    let isBusy: Bool
+    let onDelete: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private var canDelete: Bool {
+        confirmation.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "delete"
+            && !password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !isBusy
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("This permanently deletes your account, membership access, and profile. This cannot be undone.")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.studioMutedForeground)
+                SecureField("Password", text: $password)
+                    .textFieldStyle(.roundedBorder)
+                TextField("Type delete to confirm", text: $confirmation)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .textFieldStyle(.roundedBorder)
+                GoldButton(title: "Permanently delete", isBusy: isBusy) {
+                    onDelete()
+                }
+                .disabled(!canDelete)
+                .opacity(canDelete ? 1 : 0.5)
+                Spacer()
+            }
+            .padding(16)
+            .navigationTitle("Delete account")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 }
 
